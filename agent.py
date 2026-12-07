@@ -25,8 +25,13 @@ from prompts import (
 )
 from tools import TOOL_DESCRIPTIONS, inspect_case, run_checks
 
+# run_checks starts pytest in a subprocess that inherits this environment. Some
+# hosts (e.g. the Streamlit server) make pytest emit terminal color codes, which
+# clutter the trace and waste model tokens. PY_COLORS=0 turns them off.
+os.environ["PY_COLORS"] = "0"
+
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.5-flash"
 
 # Tools the model is allowed to call, mapped to the real functions.
 TOOL_FUNCTIONS: dict[str, Callable[[str], dict]] = {
