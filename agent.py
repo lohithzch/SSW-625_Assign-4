@@ -54,7 +54,7 @@ class AgentConfig:
     max_model_calls: int = 5   # model requests per user request (assignment limit)
     max_tool_calls: int = 4    # tool executions per user request
     temperature: float = 0.2
-    request_timeout: float = 45.0  # seconds per model request
+    request_timeout: float = 120.0  # seconds per model request (slow final answers need room)
 
 
 @dataclass
