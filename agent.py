@@ -22,6 +22,7 @@ from prompts import (
     SYSTEM_PROMPT,
     TOOL_LIMIT_MESSAGE,
     build_user_message,
+    missing_evidence_message,
 )
 from tools import TOOL_DESCRIPTIONS, inspect_case, run_checks
 
@@ -32,6 +33,10 @@ os.environ["PY_COLORS"] = "0"
 
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 DEFAULT_MODEL = "gemini-3.5-flash"
+
+# Both must succeed before a normal investigation of a case may conclude.
+REQUIRED_EVIDENCE = ("inspect_case", "run_checks")
+MAX_EVIDENCE_NUDGES = 2
 
 # Tools the model is allowed to call, mapped to the real functions.
 TOOL_FUNCTIONS: dict[str, Callable[[str], dict]] = {
@@ -46,7 +51,7 @@ OPENAI_TOOLS = [{"type": "function", "function": spec} for spec in TOOL_DESCRIPT
 @dataclass
 class AgentConfig:
     model: str = DEFAULT_MODEL
-    max_model_calls: int = 6   # model requests per user request
+    max_model_calls: int = 5   # model requests per user request (assignment limit)
     max_tool_calls: int = 4    # tool executions per user request
     temperature: float = 0.2
     request_timeout: float = 45.0  # seconds per model request
@@ -238,6 +243,8 @@ def run_agent(
     model_calls = 0
     tool_calls = 0
     nudged = False
+    evidence_nudges = 0
+    succeeded: set[str] = set()  # tools that ran without error
 
     def record(step: TraceStep) -> None:
         trace.append(step)
@@ -293,6 +300,8 @@ def run_agent(
                 else:
                     tool_calls += 1
                     ok, result = execute_tool(call["name"], call["arguments"])
+                    if ok and result.get("status") not in ("timeout",):
+                        succeeded.add(call["name"])
                     record(TraceStep(
                         "tool",
                         f"Tool {tool_calls}: {call['name']} -> {summarize_tool_result(call['name'], result)}",
@@ -317,6 +326,24 @@ def run_agent(
             record(TraceStep("controller", "No evidence gathered yet: asked the model to check",
                              {"text": EVIDENCE_NUDGE}))
             continue
+
+        # Evidence check: once the run is about a case (a case was selected or a
+        # tool was used), require both inspection and test evidence.
+        missing = [name for name in REQUIRED_EVIDENCE if name not in succeeded]
+        about_a_case = case_hint is not None or tool_calls > 0
+        if about_a_case and missing:
+            can_still_call = (model_calls < config.max_model_calls - 1
+                              and tool_calls < config.max_tool_calls)
+            if evidence_nudges < MAX_EVIDENCE_NUDGES and can_still_call:
+                evidence_nudges += 1
+                note = missing_evidence_message(missing)
+                messages.append({"role": "user", "content": note})
+                record(TraceStep("controller",
+                                 f"Missing evidence ({', '.join(missing)}): asked the model to check",
+                                 {"text": note}))
+                continue
+            answer += ("\n\n> ⚠️ **Controller note:** this answer was given without successful "
+                       f"{' and '.join(missing)}, so it is not backed by complete evidence.")
 
         return finish("answered", answer)
 

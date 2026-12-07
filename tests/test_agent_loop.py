@@ -62,11 +62,12 @@ def test_calculator_run_feeds_real_test_output_back_to_model():
 
 def test_task_counter_checks_pass():
     model = ScriptedModel([
-        tool_reply("run_checks", "task_counter"),
+        tool_reply("inspect_case", "task_counter", "a"),
+        tool_reply("run_checks", "task_counter", "b"),
         text_reply("**Verdict:** meets the requirements."),
     ])
     result = run_agent("Check task_counter", model, AgentConfig(), case_hint="task_counter")
-    tool_step = next(s for s in result.trace if s.kind == "tool")
+    tool_step = [s for s in result.trace if s.kind == "tool"][-1]
     assert tool_step.detail["result"]["status"] == "passed"
     assert result.status == "answered"
 
@@ -97,7 +98,8 @@ def test_last_model_call_disables_tools():
 def test_answer_without_evidence_gets_one_nudge():
     model = ScriptedModel([
         text_reply("It is probably fine."),
-        tool_reply("run_checks", "calculator"),
+        tool_reply("inspect_case", "calculator", "a"),
+        tool_reply("run_checks", "calculator", "b"),
         text_reply("**Verdict:** does not meet the requirements."),
     ])
     result = run_agent("Is the calculator fine?", model, AgentConfig())
@@ -120,3 +122,36 @@ def test_missing_api_key_is_a_clear_error():
         assert "GEMINI_API_KEY" in str(exc)
     else:
         raise AssertionError("expected ModelServiceError")
+
+
+def test_default_limits_match_assignment():
+    config = AgentConfig()
+    assert config.max_model_calls == 5 and config.max_tool_calls == 4
+
+
+def test_conclusion_after_inspection_only_is_sent_back_for_tests():
+    model = ScriptedModel([
+        tool_reply("inspect_case", "calculator", "a"),
+        text_reply("Looks like it divides correctly."),
+        tool_reply("run_checks", "calculator", "b"),
+        text_reply("**Verdict:** does not meet the requirements."),
+    ])
+    result = run_agent("Check it", model, AgentConfig(), case_hint="calculator")
+    assert any(s.kind == "controller" and "Missing evidence (run_checks)" in s.title
+               for s in result.trace)
+    assert result.answer.startswith("**Verdict:** does not meet")
+    assert result.model_calls <= 5 and result.tool_calls <= 4
+
+
+def test_answer_without_full_evidence_is_labelled_when_budget_runs_out():
+    model = ScriptedModel([text_reply("Probably fine.")] * 5)
+    result = run_agent("Check it", model, AgentConfig(), case_hint="calculator")
+    assert result.model_calls <= 5
+    assert "not backed by complete evidence" in result.answer
+
+
+def test_system_prompt_is_loaded_from_file():
+    from pathlib import Path
+    from prompts import SYSTEM_PROMPT
+    text = (Path(__file__).resolve().parents[1] / "system_prompt.txt").read_text()
+    assert SYSTEM_PROMPT == text and "inspect_case" in text
