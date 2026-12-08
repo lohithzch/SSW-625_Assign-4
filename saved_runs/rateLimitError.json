@@ -1,0 +1,21 @@
+{
+  "request": "Explain this to a total beginner and suggest one next test I could add",
+  "case": "calculator",
+  "status": "error",
+  "answer": "Model service problem: The model service is rate-limiting requests or the free-tier quota is used up. Wait a minute and try again.",
+  "model_calls": 1,
+  "tool_calls": 0,
+  "model": "gemini-3.5-flash",
+  "time": "20:25:41",
+  "recorded": "2026-12-07 20:25",
+  "trace": [
+    {
+      "kind": "error",
+      "title": "Stopped",
+      "detail": {
+        "text": "Model service problem: The model service is rate-limiting requests or the free-tier quota is used up. Wait a minute and try again."
+      }
+    }
+  ],
+  "label": "Saved record of a live run, not a fresh run"
+}
